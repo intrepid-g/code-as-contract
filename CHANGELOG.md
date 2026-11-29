@@ -9,6 +9,14 @@ Planned (agent-native documentation):
 - A machine-readable spec and a validator, so an agent can check its own output.
 - An installable skill pointing at the versioned spec.
 
+## 0.5.0 — 2026-11-29
+- **Core vs. Optional Extensions:** Explicitly framed Parts I–III as the Core (complete on its own) and Parts IV–V (Schedules & Articles) as optional extensions to adopt incrementally.
+- **Bilateral / interaction-owned clauses:** Principle 1 (and `SKILL.md`, `code-as-contract-lean.md`) now allows rules that bind multiple parties equally to live in the procedure/interaction module rather than forcing arbitrary single-party ownership.
+- **Multi-step interactions (Part III):** Added a worked multi-step performance example (`TryGateway` / `Complete` / `EscalateRefund`) showing how a pure clause returns the next step owed while the performer runs a rule-free loop (also noting the same loop handles conditional fact-gathering).
+- **When not to use it:** Added explicit non-goals (plain CRUD, pure data pipelines/ETL, UI layout/styling, throwaway prototypes) to `pattern.md`, `skill/SKILL.md`, and `code-as-contract-lean.md`.
+- **Softened Schedule F & Schedule M** (in `pattern.md` and `pattern/papers/schedules.html`): Scoped Schedule F to pure validation rules and payload mapping (generic `<ContractForm />` renderer is optional for simple forms); framed `RecordTerms` in Schedule M as optional and exempted operational/audit columns (`created_at`, `updated_at`, `trace_id`) from needing a business clause.
+- **Worked example fixes:** Guarded `order.delivered_on is None` inside `refund_window_is_open`, aligned `skill/EXAMPLE.md` with `CaC/CL-1` (`# Facts / # Claim / # Ruling` comments and party nouns in test names), removed rule-stating docstrings from Schedule/Article examples, and standardized `RETURN_WINDOW_DAYS = 30` across all docs.
+
 ## 0.4.0 — 2026-11-22
 - Principle 1 is now "There are more parties than you first think": explicit parties (user, admin) and implicit parties (frontend, cache, database, subsystems). The duty list is scratch work; each duty becomes a constant, a clause and a precedent.
 - No untested text. Rule text and clause citations leave docstrings. A party's chapter is a module (`contract/<party>.py`; procedures too, e.g. `contract/refund_procedure.py`). Rule values are named constants (`RETURN_WINDOW_DAYS = 30`). Claims a docstring made are now test names.

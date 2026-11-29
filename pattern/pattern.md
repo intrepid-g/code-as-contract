@@ -13,6 +13,12 @@ what order, and who has to do it — and the **precedents** (in legal
 terms: case law) that settle disputes. Definitions exist to serve those
 clauses, not to open the document.
 
+> **Core vs. Optional Extensions.** **Parts I–III** (principles, precedents,
+> and the gather → consult → perform boundary) are the **Core** — complete
+> and self-contained on their own. **Parts IV–V** (Schedules and Articles)
+> are **Optional Extensions** to adopt incrementally when operational or
+> architectural drift becomes a real problem.
+
 We hold these principles:
 
 1. **There are more parties than you first think.** Explicit parties are
@@ -23,11 +29,14 @@ We hold these principles:
    than 60 seconds stale"), before any code. The list is scratch work: each
    duty becomes a named constant, a clause and a precedent, then the list
    is dropped. Each party is a module, `contract/<party>.py`, with at least
-   one clause that binds it. Types serve the clauses: declare one when a
-   clause needs to name a party, an amount or a deadline.
+   one clause that binds it. When a rule is genuinely bilateral or
+   multilateral (binding two or more parties equally), let it live in the
+   procedure/interaction module rather than forcing arbitrary ownership into
+   one party's file. Types serve the clauses: declare one when a clause
+   needs to name a party, an amount or a deadline.
 2. **Every business rule has a name.** A rule that exists only as an inline
    `if` is an unwritten verbal agreement — unenforceable and disputed later.
-   Rule values have names too (`RETURN_WINDOW_DAYS = 14`). A docstring does
+   Rule values have names too (`RETURN_WINDOW_DAYS = 30`). A docstring does
    not carry rule text: a claim a docstring would make is a precedent name.
 3. **The operative clause reads top-to-bottom.** The main function of an
    interaction has minimal — ideally zero — cyclomatic complexity. It barely
@@ -187,10 +196,12 @@ from datetime import timedelta
 
 from contract.definitions import Order, RefundRequest
 
-RETURN_WINDOW_DAYS = 14
+RETURN_WINDOW_DAYS = 30
 
 
 def refund_window_is_open(request: RefundRequest, order: Order) -> bool:
+    if order.delivered_on is None:
+        return False
     return request.requested_on <= order.delivered_on + timedelta(days=RETURN_WINDOW_DAYS)
 ```
 
@@ -270,10 +281,13 @@ def test_customer_may_return_damaged_goods_for_a_full_refund():
     assert decision.paid_by is Party.MERCHANT
 
 
-def test_a_late_request_is_denied_because_the_window_closed():
+def test_customer_late_request_is_denied_because_the_window_closed():
+    # Facts
     order = Order(total_cents=10_000, settled=True,
                   delivered_on=date(2026, 7, 1), damaged_on_arrival=False)
-    decision = settle_refund_request(RefundRequest(requested_on=date(2026, 7, 16)), order)
+    # Claim
+    decision = settle_refund_request(RefundRequest(requested_on=date(2026, 8, 1)), order)
+    # Ruling
     assert not decision.approved
     assert decision.reason is DenialReason.WINDOW_CLOSED
 ```
@@ -348,6 +362,15 @@ Code that passes these tests can be reviewed clause by clause, tested claim
 by claim, and amended without litigation. That is the whole idea: **draft
 your code the way a careful lawyer drafts a contract — so that every party,
 human or machine, can rely on it.**
+
+### When not to use it
+
+Skip this pattern when there are no business rules to dispute:
+
+- **Plain CRUD** — reading and writing records with no conditional policy.
+- **Data pipelines & ETL** — pure transformations with no obligated parties.
+- **UI layout, styling, and presentation** — visual concerns, not terms.
+- **Throwaway prototypes** — when the rules themselves are still being discovered.
 
 ---
 
@@ -454,7 +477,6 @@ happens here and only here — the terms never see a raw dict or ORM object:
 # app/refunds/facts.py — evidence gathering. Impure reads, no rulings.
 @dataclass(frozen=True)
 class RefundFacts:
-    """The evidence file: every Definition the refund clauses will cite."""
     request: RefundRequest
     order: Order
 
@@ -474,7 +496,6 @@ the decision's Definition is defective:
 ```python
 # app/refunds/perform.py — performance of the contract.
 def perform_refund_decision(order_id: OrderId, decision: RefundDecision) -> Receipt:
-    """Execute the refund decision at the boundary."""
     if decision.approved:
         receipt = payments.credit(order_id, decision.amount_cents,
                                   from_=decision.paid_by)
@@ -490,9 +511,73 @@ performing get thin execution-layer tests where mocks are permitted (rule
 5); the endpoint needs at most one wiring test — with three lines and no
 rules there is almost nothing left to get wrong.
 
+### Multi-step interactions
+
+Not every interaction fits a single pass of gather → consult → perform.
+Sometimes the next side effect depends on the outcome of the previous one
+(for example: try the primary payment gateway; on a soft decline, fall back
+to the backup gateway; on a hard decline, escalate).
+
+Keep the fallback policy pure: the clause returns the next step owed, and
+the performer runs a dumb loop until it receives a terminal ruling:
+
+```python
+class GatewayOutcome(Enum):
+    SUCCEEDED = "succeeded"
+    SOFT_DECLINE = "soft_decline"
+    HARD_DECLINE = "hard_decline"
+
+@dataclass(frozen=True)
+class TryGateway:
+    gateway: str
+
+@dataclass(frozen=True)
+class Complete:
+    gateway: str
+
+@dataclass(frozen=True)
+class EscalateRefund:
+    reason: str
+
+PerformanceStep = TryGateway | Complete | EscalateRefund
+
+
+def next_refund_step(
+    tried_gateway: str | None,
+    outcome: GatewayOutcome | None,
+) -> PerformanceStep:
+    if tried_gateway is None:
+        return TryGateway("primary")
+    if outcome is GatewayOutcome.SUCCEEDED:
+        return Complete(gateway=tried_gateway)
+    if tried_gateway == "primary" and outcome is GatewayOutcome.SOFT_DECLINE:
+        return TryGateway("backup")
+    return EscalateRefund(reason=f"{tried_gateway}: {outcome.value}")
+
+
+def perform_refund(order_id: OrderId, decision: RefundDecision) -> Receipt:
+    step = next_refund_step(tried_gateway=None, outcome=None)
+    while isinstance(step, TryGateway):
+        outcome = payments.credit(step.gateway, order_id, decision.amount_cents)
+        step = next_refund_step(tried_gateway=step.gateway, outcome=outcome)
+    if isinstance(step, EscalateRefund):
+        escalations.page_oncall(order_id, step.reason)
+        return Receipt.failed(step.reason)
+    return Receipt.paid(gateway=step.gateway)
+```
+
+The same loop handles conditional fact-gathering: a clause can return
+`NeedEvidence(...)` when an expensive lookup (such as a fraud check above a
+threshold) is only owed under a rule, and the performer fetches it and
+re-consults without knowing the threshold.
+
 ---
 
-# Part IV — Schedules, worked (principle 9)
+# Part IV — Schedules, worked (principle 9 — optional extension)
+
+> Parts IV and V are **optional extensions** to the Core (Parts I–III).
+> Adopt a schedule only when that operational concern is actually drifting
+> or duplicated across your codebase.
 
 Every internal concern decomposes into the same three parts:
 
@@ -515,7 +600,6 @@ Caching is a rule about how old evidence may be and still be admissible.
 ```python
 @dataclass(frozen=True)
 class CacheTerms:
-    """How old a gathered fact may be and still be admissible."""
     key: str
     ttl: timedelta
     grace: timedelta = timedelta(0)   # stale-while-revalidate allowance
@@ -553,7 +637,6 @@ the system owes later.
 ```python
 @dataclass(frozen=True)
 class DeliveryTerms:
-    """Performance need not be immediate, but must be certain."""
     queue: str
     attempts_owed: int
     backoff_base: timedelta
@@ -586,11 +669,12 @@ every failure; it decides nothing itself.
 
 ## Schedule F — Forms & screens (frontend)
 
-A form is **an offer**: what facts a party must tender, in what shape,
-and what happens on tender. Fields, named validation rules, buttons,
-endpoint and explicit payload mapping — one typed declaration. The React
-component that renders it is a generic performer that can draw any form
-and knows none.
+A form's **contract** is the offer it tenders: the named validation rules
+and the explicit payload mapping to the endpoint. Keep those pure and
+tested with no DOM. A generic `<ContractForm />` renderer is optional and
+only fits simple CRUD forms; custom UIs (conditional fields, async
+autocomplete, multi-step wizards) should render freely and import the pure
+validation rules and payload mapper directly.
 
 ```ts
 // schedules/refundRequestForm.ts — Schedule F-1. The offer, declared.
@@ -626,9 +710,11 @@ test("the form tenders exactly what the refund endpoint is owed", () => {
 });
 ```
 
-`<ContractForm terms={refundRequestForm} />` walks the terms, runs the
-rules, disables submit while grievances stand, performs the declared
-call. Adding a field is a diff in Schedule F-1 only.
+For simple forms, a generic `<ContractForm terms={refundRequestForm} />`
+can walk the terms, run the rules, and perform the declared call. For
+richer UIs, keep the layout in normal components and import
+`requestedOnMayNotBeInTheFuture` and the `payload` mapper so the offer's
+rules stay pure and tested.
 
 ## Schedule P — Permissions (standing)
 
@@ -844,7 +930,6 @@ contract, coupling business terms to storage choices.
 ```python
 @dataclass(frozen=True)
 class RecordTerms:
-    """Binds one Definition to one stored form. Storage words live here only."""
     definition: type
     table: str
     columns: dict[str, str]        # field → column
@@ -859,11 +944,9 @@ ORDER_RECORD = RecordTerms(
 
 
 def uncovered_fields(terms: RecordTerms) -> list[str]:
-    """Every field of the Definition must map to a column."""
     return [f.name for f in fields(terms.definition) if f.name not in terms.columns]
 
 def undeclared_drift(live: TableSchema, terms: RecordTerms) -> list[str]:
-    """The database may hold nothing the schedule does not declare."""
     declared = set(terms.columns.values())
     return [col for col in live.columns if col not in declared]
 
@@ -879,12 +962,12 @@ def test_the_live_orders_table_holds_nothing_undeclared():
 **Migrations are three-part amendments.** A migration is never a
 standalone SQL file: the diff must show the Definition amendment, the
 record-terms amendment, and the migration that performs it — in one
-commit, with the precedents that motivated the change. CI rejects any one
-without the other two.
+commit, with the precedents that motivated the change.
 
-The counter-test for models: a column whose Definition field no clause
-ever cites is data collected without purpose — a term nobody agreed to.
-Schedule T will ask awkward questions about it; better to strike it.
+Only adopt `RecordTerms` when ORM/schema drift is an actual pain point;
+the non-negotiable part is keeping ORM classes out of `contract/`.
+Operational and audit columns (`created_at`, `updated_at`, `trace_id`)
+naturally belong in storage without needing a business clause to cite them.
 
 ---
 
@@ -903,7 +986,6 @@ with a recorded rationale.
 # articles/governing_law.py — binds every clause in the program.
 @dataclass(frozen=True)
 class LayeringTerms:
-    """Who may cite whom. Lower layers never import upward."""
     order: tuple[str, ...]
 
 ARTICLE_I = LayeringTerms(order=(
@@ -917,7 +999,6 @@ ARTICLE_I = LayeringTerms(order=(
 
 @dataclass(frozen=True)
 class BoundaryTerms:
-    """What is one deployable, and what crosses between them."""
     deployable: str
     may_call: tuple[str, ...]        # other deployables, by contract only
     crossing: str                    # "http" | "queue" — never a shared DB
@@ -928,7 +1009,6 @@ ARTICLE_II = (BoundaryTerms("storefront", may_call=("payments",), crossing="http
 
 @dataclass(frozen=True)
 class StateTerms:
-    """Where truth lives. One owner per fact; all else is cache."""
     fact: str
     owner: str
 

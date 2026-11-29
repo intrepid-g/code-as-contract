@@ -79,10 +79,12 @@ from datetime import timedelta
 
 from contract.definitions import Order, RefundRequest
 
-RETURN_WINDOW_DAYS = 14
+RETURN_WINDOW_DAYS = 30
 
 
 def refund_window_is_open(request: RefundRequest, order: Order) -> bool:
+    if order.delivered_on is None:
+        return False
     return request.requested_on <= order.delivered_on + timedelta(days=RETURN_WINDOW_DAYS)
 ```
 
@@ -153,11 +155,21 @@ DELIVERED = Order(total_cents=10_000, settled=True,
 
 
 def test_customer_may_still_request_a_refund_on_the_last_day_of_the_window():
-    assert refund_window_is_open(RefundRequest(requested_on=date(2026, 7, 15)), DELIVERED)
+    # Facts
+    request = RefundRequest(requested_on=date(2026, 7, 31))
+    # Claim
+    is_open = refund_window_is_open(request, DELIVERED)
+    # Ruling
+    assert is_open
 
 
 def test_customer_is_refused_a_refund_the_day_after_the_window_closes():
-    assert not refund_window_is_open(RefundRequest(requested_on=date(2026, 7, 16)), DELIVERED)
+    # Facts
+    request = RefundRequest(requested_on=date(2026, 8, 1))
+    # Claim
+    is_open = refund_window_is_open(request, DELIVERED)
+    # Ruling
+    assert not is_open
 ```
 
 ```python
@@ -169,9 +181,13 @@ from contract.processor import order_is_refundable
 
 
 def test_processor_refuses_a_refund_on_an_order_it_has_not_settled():
+    # Facts
     unsettled = Order(total_cents=10_000, settled=False,
                       delivered_on=date(2026, 7, 1), damaged_on_arrival=False)
-    assert not order_is_refundable(unsettled)
+    # Claim
+    refundable = order_is_refundable(unsettled)
+    # Ruling
+    assert not refundable
 ```
 
 ```python
@@ -188,16 +204,30 @@ def an_order(damaged: bool) -> Order:
 
 
 def test_merchant_withholds_the_restocking_fee_on_an_undamaged_return():
-    assert refundable_amount(an_order(damaged=False)) == 9_000
+    # Facts
+    order = an_order(damaged=False)
+    # Claim
+    amount = refundable_amount(order)
+    # Ruling
+    assert amount == 9_000
 
 
 def test_merchant_refunds_damaged_goods_in_full():
-    assert refundable_amount(an_order(damaged=True)) == 10_000
+    # Facts
+    order = an_order(damaged=True)
+    # Claim
+    amount = refundable_amount(order)
+    # Ruling
+    assert amount == 10_000
 
 
 def test_merchant_bears_damage_and_the_processor_bears_the_rest():
-    assert liable_party(an_order(damaged=True)) is Party.MERCHANT
-    assert liable_party(an_order(damaged=False)) is Party.PROCESSOR
+    # Facts
+    damaged = an_order(damaged=True)
+    undamaged = an_order(damaged=False)
+    # Claim & Ruling
+    assert liable_party(damaged) is Party.MERCHANT
+    assert liable_party(undamaged) is Party.PROCESSOR
 ```
 
 ```python
@@ -220,10 +250,13 @@ def test_customer_may_return_damaged_goods_for_a_full_refund():
     assert decision.paid_by is Party.MERCHANT
 
 
-def test_a_late_request_is_denied_because_the_window_closed():
+def test_customer_late_request_is_denied_because_the_window_closed():
+    # Facts
     order = Order(total_cents=10_000, settled=True,
                   delivered_on=date(2026, 7, 1), damaged_on_arrival=False)
-    decision = settle_refund_request(RefundRequest(requested_on=date(2026, 7, 16)), order)
+    # Claim
+    decision = settle_refund_request(RefundRequest(requested_on=date(2026, 8, 1)), order)
+    # Ruling
     assert not decision.approved
     assert decision.reason is DenialReason.WINDOW_CLOSED
 ```

@@ -55,7 +55,9 @@ A short, agent-ready version of this skill is in
    something, that's a duty, not infrastructure. The duty list is scratch
    work: each duty becomes a named constant, a clause and a precedent, and
    then the list is dropped. Each party must get at least one clause that binds
-*it*, not just clauses that consume its output.
+   *it*, not just clauses that consume its output. When a rule is genuinely
+   bilateral or multilateral (binding two or more parties equally), put it in
+   the procedure/interaction module rather than forcing arbitrary ownership.
 
    Definitions (dataclasses, enums) serve the clauses: declare a type when
    a clause needs to name a party, an amount or a deadline, not as an
@@ -136,10 +138,17 @@ dispute is not a clause — inline it.
 Code that passes both tests can be reviewed clause by clause, tested claim
 by claim, and amended without litigation.
 
+## When not to use it
+
+Skip this pattern when there are no business rules to dispute: plain CRUD,
+pure data pipelines/ETL, UI layout and styling, or throwaway prototypes
+where the rules are still being discovered.
+
 ## The full pattern
 
 This skill is the working summary. The complete text ships alongside it in
-`pattern/`:
+`pattern/` (Parts I–III are the Core; Parts IV–V, Schedules and Articles,
+are optional extensions):
 
 - `pattern/pattern.md` — the pattern: principles, schedules, Articles (architecture law), precedents.
 - `pattern/papers/schedules.html` — companion paper: schedules and the internals, worked through.

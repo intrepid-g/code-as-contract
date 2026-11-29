@@ -334,10 +334,11 @@ REFUND_OUTCOME_NOTICE = DeliveryTerms(
 
   <section>
     <div class="clause-head"><span class="clause-no">§4</span><h2>Schedule F — the frontend <span class="badge">forms / React</span></h2></div>
-    <p>A form is <strong>an offer</strong>: it states what facts a party must tender, in what shape,
-    and what happens on tender. So the form is a schedule too — fields, validation, buttons,
-    endpoint, payload — declared as one typed object. The React component that renders it is a
-    generic performer: it can draw <em>any</em> form and knows <em>no</em> particular one.</p>
+    <p>A form's <strong>contract</strong> is the offer it tenders: the named validation rules and
+    the explicit payload mapping to the endpoint. Keep those pure and tested with no DOM. A generic
+    <code>&lt;ContractForm /&gt;</code> renderer is optional and only fits simple CRUD forms; richer
+    UIs (conditional fields, async validation, multi-step wizards) should render freely and import
+    the pure validation rules and payload mapper directly.</p>
 
     <div class="comparator">
       <div class="tabs" role="tablist" aria-label="Frontend schedule layers">
@@ -687,7 +688,6 @@ COPY: dict[str, dict[str, str]] = {
 <pre><span class="c"># schedules/records.py — Schedule M. How the Definitions persist.</span>
 <span class="k">@dataclass</span>(frozen=<span class="k">True</span>)
 <span class="k">class</span> RecordTerms:
-    <span class="s">"""Binds one Definition to one stored form. Storage words live here only."""</span>
     definition: type
     table: str
     columns: dict[str, str]        <span class="c"># field → column</span>
@@ -714,12 +714,10 @@ ORDER_RECORD = RecordTerms(
         the rulings stay pure.</p>
 <pre><span class="c"># schedules/records.py — the rulings.</span>
 <span class="k">def</span> uncovered_fields(terms: RecordTerms) -> list[str]:
-    <span class="s">"""Every field of the Definition must map to a column."""</span>
     <span class="k">return</span> [f.name <span class="k">for</span> f <span class="k">in</span> fields(terms.definition)
             <span class="k">if</span> f.name <span class="k">not in</span> terms.columns]
 
 <span class="k">def</span> undeclared_drift(live: TableSchema, terms: RecordTerms) -> list[str]:
-    <span class="s">"""The database may hold nothing the schedule does not declare."""</span>
     declared = set(terms.columns.values())
     <span class="k">return</span> [col <span class="k">for</span> col <span class="k">in</span> live.columns <span class="k">if</span> col <span class="k">not in</span> declared]
 
