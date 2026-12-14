@@ -379,7 +379,7 @@ uses it keeps using it. An existing codebase that does not use it gets
 **Friendly mode**: the same principles, blended into the code that is
 already there, with the host's folders and the host's words, and no trace
 of this vocabulary. Its whole text is
-[`code-as-contract-friendly.md`](../code-as-contract-friendly.md).
+`code-as-contract-friendly.md`.
 
 ---
 
