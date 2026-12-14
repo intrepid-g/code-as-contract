@@ -11,6 +11,33 @@ execute. Draft it the way a careful lawyer drafts a contract: parties
 first, then clauses stating what binds each of them, then precedents (in legal
 terms: case law) that settle disputes.
 
+## Pick the mode first
+
+- **Full** (the rest of this skill): the repo already uses Code as a
+  Contract (it has `contract/` and `precedents/`), or it is a new repo and
+  the team chose the pattern.
+- **Friendly**: an existing repo that does not use the pattern, or a repo
+  that is not yours. Friendly mode blends the principles into the code
+  that is already there. A reviewer who never heard of the pattern sees
+  clean code and good tests. The full text is
+  [`code-as-contract-friendly.md`](../code-as-contract-friendly.md); the
+  whole of it, in short:
+  1. Read the host first: where it keeps business rules, where and how it
+     writes tests, how a handler is laid out. Put your code there, in that
+     style. No `contract/`, no `precedents/`.
+  2. List the parties and their duties as scratch notes only. Each duty
+     becomes a function and a test in the host's words. Delete the notes.
+     No term of this skill goes into code, comments, commits or PR text.
+  3. Hard rule: decide in a pure function (facts in, decision out, `now`
+     passed in), perform in the handler, which never works a rule out again.
+  4. Hard rule: each test is a full-sentence claim with literal expected
+     values and no mocks.
+  5. Named constants, named rule functions and rule-plus-test commits
+     apply when the host style allows. The structural tests do not apply.
+  6. Before done, the added lines must not hold the pattern's words:
+     `git diff -U0 <base> | grep '^+' | grep -iE 'clauses?|precedents?|rulings?|case[- ]law'`
+     prints nothing (unless the word belongs to the host's domain).
+
 ## One source: modules and precedents
 
 The code is the only source. There is no `CONTRACT.md` and no prose copy.

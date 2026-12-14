@@ -13,6 +13,7 @@ them, then precedents (in legal terms: case law) that settle disputes.
 |------|------------|
 | [`skill/SKILL.md`](skill/SKILL.md) | The skill itself: when to use it and how to draft the code as the single source: a module per party, named constants, precedents. |
 | [`code-as-contract-lean.md`](code-as-contract-lean.md) | The lean version: about 800 tokens, for agents. |
+| [`code-as-contract-friendly.md`](code-as-contract-friendly.md) | Friendly mode: the same principles blended into an existing codebase, with no new folders and no legal terms. |
 | [`skill/EXAMPLE.md`](skill/EXAMPLE.md) | A worked example: a refund policy in Python. |
 | [`pattern/pattern.md`](pattern/pattern.md) | The principles behind the idea. |
 | [`pattern/papers/`](pattern/papers) | Companion papers (HTML): [`schedules.html`](pattern/papers/schedules.html) and [`vs-gherkin.html`](pattern/papers/vs-gherkin.html). |

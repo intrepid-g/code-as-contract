@@ -372,6 +372,15 @@ Skip this pattern when there are no business rules to dispute:
 - **UI layout, styling, and presentation** — visual concerns, not terms.
 - **Throwaway prototypes** — when the rules themselves are still being discovered.
 
+### In a codebase that does not use it: Friendly mode
+
+Everything in this document is the full pattern. A repository that already
+uses it keeps using it. An existing codebase that does not use it gets
+**Friendly mode**: the same principles, blended into the code that is
+already there, with the host's folders and the host's words, and no trace
+of this vocabulary. Its whole text is
+[`code-as-contract-friendly.md`](../code-as-contract-friendly.md).
+
 ---
 
 # Part II — The convention: Precedent Testing (CaC/CL-1)
