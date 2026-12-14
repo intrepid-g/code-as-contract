@@ -9,6 +9,10 @@ Planned (agent-native documentation):
 - A machine-readable spec and a validator, so an agent can check its own output.
 - An installable skill pointing at the versioned spec.
 
+## 0.6.0 — 2026-12-14
+- **Friendly mode:** new `code-as-contract-friendly.md`. It blends the principles into an existing codebase that does not use the pattern: the host's folders and words, parties and duties as scratch notes only, and no trace of the pattern's vocabulary in the diff. Two rules stay hard: pure decisions with an impure handler, and tests as full-sentence claims with literal values and no mocks.
+- **Mode choice:** a repo that already uses the pattern keeps the full pattern. `SKILL.md` opens with the choice; `pattern.md` points to the Friendly file after "When not to use it".
+
 ## 0.5.0 — 2026-11-29
 - **Core vs. Optional Extensions:** Explicitly framed Parts I–III as the Core (complete on its own) and Parts IV–V (Schedules & Articles) as optional extensions to adopt incrementally.
 - **Bilateral / interaction-owned clauses:** Principle 1 (and `SKILL.md`, `code-as-contract-lean.md`) now allows rules that bind multiple parties equally to live in the procedure/interaction module rather than forcing arbitrary single-party ownership.
