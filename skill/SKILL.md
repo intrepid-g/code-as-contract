@@ -11,6 +11,12 @@ execute. Draft it the way a careful lawyer drafts a contract: parties
 first, then clauses stating what binds each of them, then precedents (in legal
 terms: case law) that settle disputes.
 
+**Prefer the two-way door**, in both modes below. When two designs satisfy
+the same clauses, choose the one that is easier to undo: deactivate before
+delete, add before replace, keep the old path until the new one is proven.
+This is a preference, not a gate: choose the reversible way and keep going.
+If only a one-way door will do, put it last and name it in your summary.
+
 ## Pick the mode first
 
 - **Full** (the rest of this skill): the repo already uses Code as a

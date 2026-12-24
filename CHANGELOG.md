@@ -9,6 +9,9 @@ Planned (agent-native documentation):
 - A machine-readable spec and a validator, so an agent can check its own output.
 - An installable skill pointing at the versioned spec.
 
+## 0.7.0 — 2026-12-24
+- **Prefer the two-way door:** the opening premise now says to choose the design that is easier to undo when two designs satisfy the same clauses. It is a guiding preference, not a principle with a check, and it never asks an agent to stop. A one-way door goes last and is named in the summary. Added to `pattern.md`, `code-as-contract-lean.md`, `skill/SKILL.md` and, in host words, `code-as-contract-friendly.md`. The ten principles keep their numbers.
+
 ## 0.6.0 — 2026-12-14
 - **Friendly mode:** new `code-as-contract-friendly.md`. It blends the principles into an existing codebase that does not use the pattern: the host's folders and words, parties and duties as scratch notes only, and no trace of the pattern's vocabulary in the diff. Two rules stay hard: pure decisions with an impure handler, and tests as full-sentence claims with literal values and no mocks.
 - **Mode choice:** a repo that already uses the pattern keeps the full pattern. `SKILL.md` opens with the choice; `pattern.md` points to the Friendly file after "When not to use it".

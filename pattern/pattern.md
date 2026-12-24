@@ -19,6 +19,13 @@ clauses, not to open the document.
 > are **Optional Extensions** to adopt incrementally when operational or
 > architectural drift becomes a real problem.
 
+**Prefer the two-way door.** A good contract says how to get out of it.
+When two designs satisfy the same clauses, choose the one that is easier
+to undo: deactivate before delete, add before replace, keep the old path
+until the new one is proven. This is a preference, not a gate: choose the
+reversible way and keep going. If only a one-way door will do, put it last
+and name it in your summary.
+
 We hold these principles:
 
 1. **There are more parties than you first think.** Explicit parties are

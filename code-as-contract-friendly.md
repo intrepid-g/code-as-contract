@@ -2,6 +2,8 @@
 
 Friendly mode blends the Code-as-Contract principles into the code that is already there. The quality bar is the same: the code does what it is meant to do, and a test proves it. It adds no folders and no vocabulary. A reviewer who never heard of the pattern sees clean code and good tests.
 
+Prefer the change that is easy to undo. When two designs do the same job, deactivate before you delete, add before you replace, and keep the old path until the new one is proven. This is a preference, not a gate: keep going. If only an irreversible step will do, put it last and name it in your summary.
+
 ## Pick the mode
 - The repo already uses Code as a Contract (it has `contract/` and `precedents/`): apply the full pattern. Use `code-as-contract-lean.md`, not this file.
 - The repo does not use it, or it is not your repo: use this file.
