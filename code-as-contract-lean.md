@@ -2,6 +2,8 @@
 
 Business logic is a contract. Parties are modules. Rules are named clauses. Tests are precedents (in legal terms: case law).
 
+Prefer the two-way door: when two designs satisfy the same clauses, choose the one that is easier to undo (deactivate before delete, add before replace, keep the old path until the new one is proven). This is a preference, not a gate: keep going. If only a one-way door will do, put it last and name it in your summary.
+
 ## Rules
 1. There are more parties than you first think. Explicit: user, admin. Implicit: frontend, DB, queue, cache, gateway, scheduler, LLM, each subsystem. Write each one's duties (promises, e.g. "cache ≤ 60 s stale") as scratch notes; turn every duty into a named constant + clause + precedent, then delete the notes. Each party gets `contract/<party>.py` with at least one clause that binds it. Bilateral rules (binding multiple parties equally) may live in the procedure module.
 2. A clause is a public pure function. Decision: facts in, decision out. Obligation: party + trigger or deadline in, "is it due" out. Pass `now` in. No I/O.
