@@ -114,6 +114,9 @@
 </style>
 
 <main>
+  <aside style="border:1px solid var(--seal);background:var(--seal-soft);padding:0.9rem 1.1rem;border-radius:8px;margin-bottom:1.5rem;font-size:0.92rem;">
+    <strong>v0.8.0 Status Note (Partially Superseded):</strong> Keep operational policy values declarative (TTLs, quotas, retry budgets, flag sunset dates), but <strong>do not</strong> build a bespoke <code>machinery/</code> inner-platform (custom cache wrappers, in-memory <code>list[datetime]</code> rate limiters, <code>&lt;ContractForm /&gt;</code>, or <code>RecordTerms</code> ORM mirrors). Enforce feature-flag sunset dates via scheduled alerts (never fail CI), and use multi-step <strong>expand-and-contract</strong> deploys instead of single-commit migrations. See <code>pattern.md</code> (v0.8.0).
+  </aside>
   <p class="eyebrow">Companion paper · Code as Contract, principle 9</p>
   <h1>Schedules: how the <em>internals</em> are drafted.</h1>
   <p class="lede">A real program is not only business rules. Something must be cached, something must

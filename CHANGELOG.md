@@ -9,6 +9,14 @@ Planned (agent-native documentation):
 - A machine-readable spec and a validator, so an agent can check its own output.
 - An installable skill pointing at the versioned spec.
 
+## 0.8.0 — 2026-12-31
+- **Contract thinking as a design lens, not legal cosplay:** dropped mandatory `contract/` and `precedents/` folder layouts and legal jargon (`clauses`, `docket`, `grievances`, `recitals`) in code. Host-idiomatic naming is now the default across `pattern.md`, `SKILL.md`, `code-as-contract-lean.md`, and `code-as-contract-friendly.md`.
+- **Vertical capability slices over party-sliced modules:** replaced one-file-per-party slicing (and forced implicit-party modules + AST `test_structure.py` checks) with cohesive vertical feature slices (`refunds/`, `sla/`) and local domain types.
+- **Retired the bespoke `Schedules` + `machinery/` inner-platform:** keep operational policy values (TTLs, quotas, retry budgets, flag sunset dates) declarative, and enforce them with battle-tested infrastructure (Redis/Envoy, real RBAC/ReBAC, standard form libs + pure validation schemas, real ORM) instead of custom wrappers.
+- **Concurrency & real boundaries:** pure decisions now run inside real DB transactions (`SELECT ... FOR UPDATE` / optimistic locking) with idempotency keys and transactional outboxes for external side effects, paired with real DB integration tests.
+- **Hotfix-safe feature flags & two-way-door migrations:** expired feature-flag sunset dates alert via scheduled cron/Slack jobs instead of failing CI; single-commit 3-part schema+code migrations are replaced by multi-step **expand-and-contract** deploys.
+- **"Why" comments allowed:** keep forbidding redundant "what" comments, but encourage concise "why" comments (regulatory citations, incident links, trade-offs).
+
 ## 0.7.0 — 2026-12-24
 - **Prefer the two-way door:** the opening premise now says to choose the design that is easier to undo when two designs satisfy the same clauses. It is a guiding preference, not a principle with a check, and it never asks an agent to stop. A one-way door goes last and is named in the summary. Added to `pattern.md`, `code-as-contract-lean.md`, `skill/SKILL.md` and, in host words, `code-as-contract-friendly.md`. The ten principles keep their numbers.
 

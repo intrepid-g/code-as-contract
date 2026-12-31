@@ -150,6 +150,9 @@
 </style>
 
 <main>
+  <aside style="border:1px solid var(--bronze);background:var(--bronze-soft);padding:0.9rem 1.1rem;border-radius:8px;margin-bottom:1.5rem;font-size:0.92rem;">
+    <strong>v0.8.0 Update:</strong> The core argument against Gherkin stands (direct, typed, zero-mock behavioral tests beat drifting <code>.feature</code> + regex glue). In v0.8.0, mandatory legal naming (<code>precedents/</code>, <code>docket</code>), party-sliced modules, and AST structural lint tests (<code>test_structure.py</code>) were retired in favor of host-idiomatic vertical slices, allowed "why" comments, and real DB boundary integration tests. See <code>pattern.md</code> (v0.8.0).
+  </aside>
   <p class="eyebrow">A working paper · drafted for the author of the concept</p>
   <h1>Code as Contract does not need Gherkin.<br>It needs <em>precedents</em>.</h1>
   <p class="lede">Gherkin promises “specifications a stakeholder can read” and delivers a second

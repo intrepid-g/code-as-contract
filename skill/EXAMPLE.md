@@ -1,59 +1,58 @@
-# Worked example: a refund policy, in Python
+# Worked examples (v0.8.0)
 
-Each party's chapter is a module (`contract/<party>.py`). The procedure
-has one too. The precedents (in legal terms: case law) mirror the modules.
-There is no prose contract file. The spec you read is
-`pytest --collect-only -q`.
+Both examples use **vertical feature slices** in normal Python — pure decision
+rules with zero-mock behavioral tests, paired with real transactional
+boundaries at the edge.
 
+---
+
+## Example 1: Refund policy (decision-shaped)
+
+### Design scratch work (dropped after drafting)
+Before writing code, list every party and its obligations:
+- **Customer:** may request a refund within 30 days of delivery.
+- **Merchant:** pays full refund on damaged goods; otherwise withholds 10% restocking fee.
+- **Payment processor:** order must be settled before refunding; bears cost of non-damaged refunds.
+- **Database:** must prevent double-refunding under concurrent requests (row lock + `already_refunded` state).
+- **Queue / Outbox:** at-least-once delivery, so payment credit must carry an idempotency key.
+
+### Layout
 ```
-contract/
-  definitions.py  customer.py  merchant.py  processor.py
-  refund_procedure.py
-precedents/
-  test_customer.py  test_merchant.py  test_processor.py
-  test_refund_procedure.py
-  test_structure.py
+refunds/
+  types.py
+  rules.py
+  handler.py
+tests/
+  test_refund_rules.py
+  test_refund_handler_int.py
 ```
 
-**Parties.** Who is bound, before any code. Each one is a module:
-
-- **Customer** (`customer.py`) — may request a refund within the window;
-  relies on the Merchant to honor it.
-- **Merchant** (`merchant.py`) — owes the refund (minus restocking fee)
-  unless a denial reason applies; liable for damaged-on-arrival goods.
-- **Payment processor** (`processor.py`) — must have settled the order
-  before any refund is issued; the refund is denied, not queued, until it
-  has. Bears the cost of any refund that isn't for damaged goods.
-- **The order store** (database) — its `settled` and `delivered_on` are
-  the facts of record; clauses decide from them and never re-check
-  elsewhere.
-
-**Definitions.** Only the terms the clauses need to name:
-
+### Types (`refunds/types.py`)
 ```python
-# contract/definitions.py
 from dataclasses import dataclass
 from datetime import date
 from enum import Enum
 
 
-class Party(Enum):
-    CUSTOMER = "customer"
+class LiableParty(Enum):
     MERCHANT = "merchant"
     PROCESSOR = "payment_processor"
 
 
 class DenialReason(Enum):
-    WINDOW_CLOSED = "refund window closed"
-    ORDER_NOT_SETTLED = "order not yet settled"
+    ALREADY_REFUNDED = "already_refunded"
+    ORDER_NOT_SETTLED = "order_not_settled"
+    WINDOW_CLOSED = "window_closed"
 
 
 @dataclass(frozen=True)
 class Order:
+    id: str
     total_cents: int
     settled: bool
     delivered_on: date | None
     damaged_on_arrival: bool
+    already_refunded: bool = False
 
 
 @dataclass(frozen=True)
@@ -65,315 +64,171 @@ class RefundRequest:
 class RefundDecision:
     approved: bool
     amount_cents: int = 0
-    paid_by: Party | None = None
+    paid_by: LiableParty | None = None
     reason: DenialReason | None = None
 ```
 
-**The party modules.** Each public function is a clause. Each rule value
-is a named constant. No docstring repeats the rule. The claim a docstring
-would make is a precedent name below.
-
+### Pure rules (`refunds/rules.py`)
 ```python
-# contract/customer.py
 from datetime import timedelta
 
-from contract.definitions import Order, RefundRequest
+from refunds.types import DenialReason, LiableParty, Order, RefundDecision, RefundRequest
 
+# Card-network merchant agreement §4.2: 30-day post-delivery return window.
 RETURN_WINDOW_DAYS = 30
-
-
-def refund_window_is_open(request: RefundRequest, order: Order) -> bool:
-    if order.delivered_on is None:
-        return False
-    return request.requested_on <= order.delivered_on + timedelta(days=RETURN_WINDOW_DAYS)
-```
-
-```python
-# contract/processor.py
-from contract.definitions import Order
-
-
-def order_is_refundable(order: Order) -> bool:
-    return order.settled and order.delivered_on is not None
-```
-
-```python
-# contract/merchant.py
-from contract.definitions import Order, Party
-
 RESTOCKING_FEE_PERCENT = 10
 
 
-def refundable_amount(order: Order) -> int:
+def is_order_refundable(order: Order) -> bool:
+    return order.settled and order.delivered_on is not None
+
+
+def is_refund_window_open(request: RefundRequest, order: Order) -> bool:
+    if order.delivered_on is None:
+        return False
+    return request.requested_on <= order.delivered_on + timedelta(days=RETURN_WINDOW_DAYS)
+
+
+def refundable_amount_cents(order: Order) -> int:
     if order.damaged_on_arrival:
         return order.total_cents
     fee = order.total_cents * RESTOCKING_FEE_PERCENT // 100
     return order.total_cents - fee
 
 
-def liable_party(order: Order) -> Party:
-    return Party.MERCHANT if order.damaged_on_arrival else Party.PROCESSOR
-```
-
-**The operative clause.** One interaction, one main function. Near-zero
-cyclomatic complexity; every line is an obligation with a readable name.
-It states *who owes what, when* — and nothing about *how*:
-
-```python
-# contract/refund_procedure.py
-from contract.customer import refund_window_is_open
-from contract.definitions import DenialReason, Order, RefundDecision, RefundRequest
-from contract.merchant import liable_party, refundable_amount
-from contract.processor import order_is_refundable
+def liable_party(order: Order) -> LiableParty:
+    return LiableParty.MERCHANT if order.damaged_on_arrival else LiableParty.PROCESSOR
 
 
-def settle_refund_request(request: RefundRequest, order: Order) -> RefundDecision:
-    if not order_is_refundable(order):
+def decide_refund(request: RefundRequest, order: Order) -> RefundDecision:
+    if order.already_refunded:
+        return RefundDecision(approved=False, reason=DenialReason.ALREADY_REFUNDED)
+    if not is_order_refundable(order):
         return RefundDecision(approved=False, reason=DenialReason.ORDER_NOT_SETTLED)
-    if not refund_window_is_open(request, order):
+    if not is_refund_window_open(request, order):
         return RefundDecision(approved=False, reason=DenialReason.WINDOW_CLOSED)
     return RefundDecision(
         approved=True,
-        amount_cents=refundable_amount(order),
+        amount_cents=refundable_amount_cents(order),
         paid_by=liable_party(order),
     )
 ```
 
-**Precedents.** Pure tests against the public clauses. Each name is a
-claim a party could bring; no mocks, no setup rituals — because the terms
-are pure. One file per module:
+### Behavioral tests (`tests/test_refund_rules.py`)
+Pure unit tests — zero mocks, literal expected values, readable claims:
 
 ```python
-# precedents/test_customer.py
 from datetime import date
 
-from contract.customer import refund_window_is_open
-from contract.definitions import Order, RefundRequest
-
-DELIVERED = Order(total_cents=10_000, settled=True,
-                  delivered_on=date(2026, 7, 1), damaged_on_arrival=False)
-
-
-def test_customer_may_still_request_a_refund_on_the_last_day_of_the_window():
-    # Facts
-    request = RefundRequest(requested_on=date(2026, 7, 31))
-    # Claim
-    is_open = refund_window_is_open(request, DELIVERED)
-    # Ruling
-    assert is_open
+from refunds.rules import (
+    decide_refund,
+    is_order_refundable,
+    is_refund_window_open,
+    liable_party,
+    refundable_amount_cents,
+)
+from refunds.types import DenialReason, LiableParty, Order, RefundRequest
 
 
-def test_customer_is_refused_a_refund_the_day_after_the_window_closes():
-    # Facts
-    request = RefundRequest(requested_on=date(2026, 8, 1))
-    # Claim
-    is_open = refund_window_is_open(request, DELIVERED)
-    # Ruling
-    assert not is_open
-```
-
-```python
-# precedents/test_processor.py
-from datetime import date
-
-from contract.definitions import Order
-from contract.processor import order_is_refundable
+def _order(*, damaged: bool = False, settled: bool = True, refunded: bool = False) -> Order:
+    return Order(
+        id="ord_1",
+        total_cents=10_000,
+        settled=settled,
+        delivered_on=date(2026, 7, 1),
+        damaged_on_arrival=damaged,
+        already_refunded=refunded,
+    )
 
 
-def test_processor_refuses_a_refund_on_an_order_it_has_not_settled():
-    # Facts
-    unsettled = Order(total_cents=10_000, settled=False,
-                      delivered_on=date(2026, 7, 1), damaged_on_arrival=False)
-    # Claim
-    refundable = order_is_refundable(unsettled)
-    # Ruling
-    assert not refundable
-```
-
-```python
-# precedents/test_merchant.py
-from datetime import date
-
-from contract.definitions import Order, Party
-from contract.merchant import liable_party, refundable_amount
+def test_customer_can_request_a_refund_on_day_30():
+    assert is_refund_window_open(RefundRequest(requested_on=date(2026, 7, 31)), _order())
 
 
-def an_order(damaged: bool) -> Order:
-    return Order(total_cents=10_000, settled=True,
-                 delivered_on=date(2026, 7, 1), damaged_on_arrival=damaged)
+def test_customer_is_refused_a_refund_on_day_31():
+    assert not is_refund_window_open(RefundRequest(requested_on=date(2026, 8, 1)), _order())
 
 
-def test_merchant_withholds_the_restocking_fee_on_an_undamaged_return():
-    # Facts
-    order = an_order(damaged=False)
-    # Claim
-    amount = refundable_amount(order)
-    # Ruling
-    assert amount == 9_000
+def test_unsettled_order_is_not_refundable():
+    assert not is_order_refundable(_order(settled=False))
+
+
+def test_merchant_withholds_restocking_fee_on_undamaged_return():
+    assert refundable_amount_cents(_order(damaged=False)) == 9_000
 
 
 def test_merchant_refunds_damaged_goods_in_full():
-    # Facts
-    order = an_order(damaged=True)
-    # Claim
-    amount = refundable_amount(order)
-    # Ruling
-    assert amount == 10_000
+    assert refundable_amount_cents(_order(damaged=True)) == 10_000
 
 
-def test_merchant_bears_damage_and_the_processor_bears_the_rest():
-    # Facts
-    damaged = an_order(damaged=True)
-    undamaged = an_order(damaged=False)
-    # Claim & Ruling
-    assert liable_party(damaged) is Party.MERCHANT
-    assert liable_party(undamaged) is Party.PROCESSOR
-```
-
-```python
-# precedents/test_refund_procedure.py
-from datetime import date
-
-from contract.definitions import DenialReason, Order, Party, RefundRequest
-from contract.refund_procedure import settle_refund_request
+def test_merchant_bears_damage_and_processor_bears_the_rest():
+    assert liable_party(_order(damaged=True)) is LiableParty.MERCHANT
+    assert liable_party(_order(damaged=False)) is LiableParty.PROCESSOR
 
 
-def test_customer_may_return_damaged_goods_for_a_full_refund():
-    # Facts
-    order = Order(total_cents=10_000, settled=True,
-                  delivered_on=date(2026, 7, 1), damaged_on_arrival=True)
-    # Claim
-    decision = settle_refund_request(RefundRequest(requested_on=date(2026, 7, 5)), order)
-    # Ruling
+def test_damaged_goods_return_is_approved_for_full_amount_from_merchant():
+    decision = decide_refund(RefundRequest(requested_on=date(2026, 7, 5)), _order(damaged=True))
     assert decision.approved
     assert decision.amount_cents == 10_000
-    assert decision.paid_by is Party.MERCHANT
+    assert decision.paid_by is LiableParty.MERCHANT
 
 
-def test_customer_late_request_is_denied_because_the_window_closed():
-    # Facts
-    order = Order(total_cents=10_000, settled=True,
-                  delivered_on=date(2026, 7, 1), damaged_on_arrival=False)
-    # Claim
-    decision = settle_refund_request(RefundRequest(requested_on=date(2026, 8, 1)), order)
-    # Ruling
+def test_already_refunded_order_is_denied():
+    decision = decide_refund(RefundRequest(requested_on=date(2026, 7, 5)), _order(refunded=True))
     assert not decision.approved
-    assert decision.reason is DenialReason.WINDOW_CLOSED
+    assert decision.reason is DenialReason.ALREADY_REFUNDED
 ```
 
-**Structural precedents.** These tests enforce what a document would only
-state. They use `ast`, `inspect`, `importlib` and `pkgutil`. Nothing else.
-Run them with `python -m pytest` from the project root, so `contract` and
-`precedents` import.
+### Transactional boundary (`refunds/handler.py`)
+The pure decision runs *inside* the DB transaction under a row lock, and
+external side effects go through a transactional outbox with an idempotency key:
 
 ```python
-# precedents/test_structure.py
-import ast
-import importlib
-import inspect
-import pkgutil
-from pathlib import Path
-
-import contract
-
-PRECEDENTS = Path(__file__).parent
-CHAPTERS = [m.name for m in pkgutil.iter_modules(contract.__path__) if m.name != "definitions"]
-
-
-def clauses_of(chapter: str) -> list[str]:
-    """Public functions defined in contract/<chapter>.py."""
-    module = importlib.import_module(f"contract.{chapter}")
-    return [name for name, fn in inspect.getmembers(module, inspect.isfunction)
-            if not name.startswith("_") and fn.__module__ == module.__name__]
-
-
-def names_called_by_precedents() -> set[str]:
-    called = set()
-    for path in PRECEDENTS.glob("test_*.py"):
-        if path.name == Path(__file__).name:
-            continue
-        for node in ast.walk(ast.parse(path.read_text())):
-            if isinstance(node, ast.Call):
-                called.add(ast.unparse(node.func).split(".")[-1])
-    return called
-
-
-def test_every_party_module_has_at_least_one_clause():
-    assert CHAPTERS, "no party modules found"
-    for chapter in CHAPTERS:
-        assert clauses_of(chapter), f"contract/{chapter}.py binds nobody"
-
-
-def test_every_clause_is_cited_by_some_precedent():
-    called = names_called_by_precedents()
-    for chapter in CHAPTERS:
-        for clause in clauses_of(chapter):
-            assert clause in called, f"{chapter}.{clause} has no precedent"
-```
-
-Both tests fail when the rule breaks. Add `def stray(): ...` to
-`contract/merchant.py` and the second one fails. Add an empty module to
-`contract/` and the first one fails. A new party module needs a clause
-and a precedent before the build is green.
-
-Limit: a precedent cites a clause by function name. A same-named call to
-another function can hide a gap. Upgrade path: resolve the call to its
-module with `ast` imports.
-
-**Execution of the contract.** Side effects live at the boundary, after the
-decision. The performer gathers facts (impure), consults the terms (pure),
-then performs. It may dispatch on a field of the decision. It never
-re-interprets the terms:
-
-```python
-def handle_refund_endpoint(order_id: str, request: RefundRequest) -> None:
-    order = orders_repo.load(order_id)                    # gather facts
-    decision = settle_refund_request(request, order)      # consult terms
-    if decision.approved:                                 # perform
-        payments.credit(order_id, decision.amount_cents, from_=decision.paid_by)
-    notifications.send_refund_outcome(order_id, decision)
+def handle_refund_request(order_id: str, request: RefundRequest) -> RefundDecision:
+    with db.transaction():
+        order = orders_repo.get_for_update(order_id)              # gather + lock
+        decision = decide_refund(request, order)                  # decide (pure)
+        if decision.approved:                                     # perform
+            orders_repo.mark_refund_approved(order_id, decision)
+            outbox.enqueue(
+                "payments.credit",
+                idempotency_key=f"refund:{order_id}",
+                payload={
+                    "order_id": order_id,
+                    "amount_cents": decision.amount_cents,
+                    "paid_by": decision.paid_by.value,
+                },
+            )
+        outbox.enqueue(
+            "notifications.refund_outcome",
+            payload={"order_id": order_id, "decision": decision},
+        )
+    return decision
 ```
 
 ---
 
-# Worked example 2: a support-ticket SLA, with an obligated system
+## Example 2: Support-ticket SLA (obligation-shaped)
 
-The refund policy above is entirely **decision-shaped** — every clause is
-`facts in → decision out`. Not every domain fits that shape. This example
-has three parties — **Customer**, **Agent**, **System** — and the System is
-not "the interface"; the brief gives it duties: escalate stale tickets,
-send a warning before breach, log every escalation for audit. Those are
-**obligation clauses**: `party, action, deadline/trigger → performed`,
-where failing to perform is a breach of that clause, not a missing feature.
+Not every domain is approve/deny. Here the system has recurring obligations:
+warn the customer before breach, escalate overdue tickets, and record an audit
+entry without duplicating alerts across sweeps.
 
+### Layout
 ```
-contract/
-  definitions.py  agent.py  system.py  sla_procedure.py
-precedents/
-  test_agent.py  test_system.py  test_sla_procedure.py
-  test_structure.py
+sla/
+  types.py
+  rules.py
+  sweep.py
+tests/
+  test_sla_rules.py
 ```
 
-**Parties.** The Agent and the System each get a module. The System is a
-party, not infrastructure. The Customer only receives the warning. It owes
-nothing here, so it has no module. The audit log is a party too. It owes
-a record of every escalation. This example only performs that duty at the
-edge (`audit_log=True`). A full draft gives the audit log its own module
-and a precedent.
-
-**Definitions.**
-
+### Types (`sla/types.py`)
 ```python
-# contract/definitions.py
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
-
-
-class Party(Enum):
-    CUSTOMER = "customer"
-    AGENT = "support_agent"
-    SYSTEM = "escalation_system"
 
 
 class Severity(Enum):
@@ -383,157 +238,123 @@ class Severity(Enum):
 
 @dataclass(frozen=True)
 class Ticket:
+    id: str
     severity: Severity
     opened_at: datetime
     first_response_at: datetime | None
-    escalated: bool
+    warned: bool = False
+    escalated: bool = False
 
 
 @dataclass(frozen=True)
-class EscalationOutcome:
+class SlaAction:
     warn_customer: bool = False
-    escalate_to: Party | None = None
-    breach: bool = False
+    escalate: bool = False
+    in_breach: bool = False
 ```
 
-**The Agent module** (decision-shaped: has the deadline passed?):
-
+### Pure rules (`sla/rules.py`)
 ```python
-# contract/agent.py
 from datetime import datetime, timedelta
 
-from contract.definitions import Severity, Ticket
+from sla.types import Severity, SlaAction, Ticket
 
-RESPONSE_WINDOW = {Severity.LOW: timedelta(hours=24), Severity.HIGH: timedelta(hours=4)}
+RESPONSE_WINDOW = {
+    Severity.LOW: timedelta(hours=24),
+    Severity.HIGH: timedelta(hours=4),
+}
+WARNING_LEAD_TIME = timedelta(hours=1)
 
 
 def response_deadline(ticket: Ticket) -> datetime:
     return ticket.opened_at + RESPONSE_WINDOW[ticket.severity]
 
 
-def agent_is_in_breach(ticket: Ticket, now: datetime) -> bool:
+def is_in_breach(ticket: Ticket, now: datetime) -> bool:
     if ticket.first_response_at is not None:
         return False
     return now > response_deadline(ticket)
-```
-
-**The System module** (obligation-shaped: the System must *act* on a
-trigger, not just classify facts — this is the clause shape the refund
-example never needed):
-
-```python
-# contract/system.py
-from datetime import datetime, timedelta
-
-from contract.agent import agent_is_in_breach, response_deadline
-from contract.definitions import Ticket
-
-WARNING_LEAD_TIME = timedelta(hours=1)
 
 
-def system_must_warn_customer(ticket: Ticket, now: datetime) -> bool:
+def should_warn_customer(ticket: Ticket, now: datetime) -> bool:
+    if ticket.first_response_at is not None or ticket.warned:
+        return False
     warn_from = response_deadline(ticket) - WARNING_LEAD_TIME
-    return ticket.first_response_at is None and warn_from <= now <= response_deadline(ticket)
+    return warn_from <= now <= response_deadline(ticket)
 
 
-def system_must_escalate(ticket: Ticket, now: datetime) -> bool:
-    return agent_is_in_breach(ticket, now) and not ticket.escalated
-```
-
-**The operative clause.** Reads top-to-bottom; combines the decision
-clause (breach?) with the obligation clauses (must the System act?):
-
-```python
-# contract/sla_procedure.py
-from datetime import datetime
-
-from contract.agent import agent_is_in_breach
-from contract.definitions import EscalationOutcome, Party, Ticket
-from contract.system import system_must_escalate, system_must_warn_customer
+def should_escalate(ticket: Ticket, now: datetime) -> bool:
+    return is_in_breach(ticket, now) and not ticket.escalated
 
 
-def evaluate_ticket_sla(ticket: Ticket, now: datetime) -> EscalationOutcome:
-    return EscalationOutcome(
-        warn_customer=system_must_warn_customer(ticket, now),
-        escalate_to=Party.SYSTEM if system_must_escalate(ticket, now) else None,
-        breach=agent_is_in_breach(ticket, now),
+def evaluate_ticket_sla(ticket: Ticket, now: datetime) -> SlaAction:
+    return SlaAction(
+        warn_customer=should_warn_customer(ticket, now),
+        escalate=should_escalate(ticket, now),
+        in_breach=is_in_breach(ticket, now),
     )
 ```
 
-**Precedents.** One file per module, and at least one claim per party,
-including the System. This is the per-party dispute test as tests:
-
+### Behavioral tests (`tests/test_sla_rules.py`)
 ```python
-# precedents/test_agent.py
 from datetime import datetime
 
-from contract.agent import agent_is_in_breach, response_deadline
-from contract.definitions import Severity, Ticket
+from sla.rules import evaluate_ticket_sla, is_in_breach, response_deadline, should_warn_customer
+from sla.types import Severity, Ticket
 
 OPENED = datetime(2026, 7, 14, 8, 0)
 
 
-def a_ticket(answered_at: datetime | None) -> Ticket:
-    return Ticket(Severity.HIGH, OPENED, first_response_at=answered_at, escalated=False)
+def _ticket(*, answered_at: datetime | None = None, warned: bool = False, escalated: bool = False) -> Ticket:
+    return Ticket(
+        id="t_1",
+        severity=Severity.HIGH,
+        opened_at=OPENED,
+        first_response_at=answered_at,
+        warned=warned,
+        escalated=escalated,
+    )
 
 
-def test_agent_owes_a_first_response_four_hours_after_a_high_severity_ticket_opens():
-    assert response_deadline(a_ticket(None)) == datetime(2026, 7, 14, 12, 0)
+def test_high_severity_ticket_is_due_four_hours_after_opening():
+    assert response_deadline(_ticket()) == datetime(2026, 7, 14, 12, 0)
 
 
-def test_agent_is_in_breach_once_the_deadline_passes_unanswered():
-    assert agent_is_in_breach(a_ticket(None), datetime(2026, 7, 14, 12, 1))
+def test_unanswered_ticket_breaches_one_minute_past_deadline():
+    assert is_in_breach(_ticket(), datetime(2026, 7, 14, 12, 1))
 
 
-def test_agent_answering_in_time_is_never_in_breach():
-    assert not agent_is_in_breach(a_ticket(datetime(2026, 7, 14, 9, 0)), datetime(2026, 7, 14, 13, 0))
+def test_answered_ticket_is_never_in_breach():
+    assert not is_in_breach(_ticket(answered_at=datetime(2026, 7, 14, 9, 0)), datetime(2026, 7, 14, 13, 0))
+
+
+def test_customer_is_warned_within_one_hour_of_deadline_once():
+    assert should_warn_customer(_ticket(warned=False), datetime(2026, 7, 14, 11, 30))
+    assert not should_warn_customer(_ticket(warned=True), datetime(2026, 7, 14, 11, 30))
+
+
+def test_missed_deadline_triggers_escalation():
+    action = evaluate_ticket_sla(_ticket(), datetime(2026, 7, 14, 12, 1))
+    assert action.in_breach
+    assert action.escalate
 ```
 
+### Sweep boundary (`sla/sweep.py`)
 ```python
-# precedents/test_system.py
 from datetime import datetime
 
-from contract.definitions import Severity, Ticket
-from contract.system import system_must_escalate, system_must_warn_customer
-
-UNANSWERED = Ticket(Severity.HIGH, datetime(2026, 7, 14, 8, 0), None, escalated=False)
+from sla.rules import evaluate_ticket_sla
 
 
-def test_system_must_warn_customer_thirty_minutes_before_the_deadline():
-    assert system_must_warn_customer(UNANSWERED, datetime(2026, 7, 14, 11, 30))
-
-
-def test_system_must_escalate_the_minute_after_the_deadline_is_missed():
-    assert system_must_escalate(UNANSWERED, datetime(2026, 7, 14, 12, 1))
-```
-
-```python
-# precedents/test_sla_procedure.py
-from datetime import datetime
-
-from contract.definitions import Party, Severity, Ticket
-from contract.sla_procedure import evaluate_ticket_sla
-
-
-def test_a_missed_deadline_is_a_breach_and_the_system_escalates():
-    ticket = Ticket(Severity.HIGH, datetime(2026, 7, 14, 8, 0), None, escalated=False)
-    outcome = evaluate_ticket_sla(ticket, datetime(2026, 7, 14, 12, 1))
-    assert outcome.breach
-    assert outcome.escalate_to is Party.SYSTEM
-```
-
-The same `test_structure.py` guards this project unchanged.
-
-**Execution of the contract.** The performer polls tickets, consults the
-pure terms, then performs the System's obligations — it never re-interprets
-what's due:
-
-```python
 def run_sla_sweep(now: datetime) -> None:
-    for ticket in tickets_repo.due_for_sla_check():          # gather facts
-        outcome = evaluate_ticket_sla(ticket, now)            # consult terms
-        if outcome.warn_customer:                             # perform
-            notifications.send_sla_warning(ticket.id)
-        if outcome.escalate_to is Party.SYSTEM:
-            escalations.escalate(ticket.id, audit_log=True)
+    for ticket_id in tickets_repo.open_ticket_ids():
+        with db.transaction():
+            ticket = tickets_repo.get_for_update(ticket_id)       # gather + lock
+            action = evaluate_ticket_sla(ticket, now)             # decide (pure)
+            if action.warn_customer:
+                tickets_repo.mark_warned(ticket.id, now)
+                outbox.enqueue("notifications.sla_warning", idempotency_key=f"sla-warn:{ticket.id}")
+            if action.escalate:
+                tickets_repo.mark_escalated(ticket.id, now)
+                outbox.enqueue("escalations.page", idempotency_key=f"sla-esc:{ticket.id}")
 ```
