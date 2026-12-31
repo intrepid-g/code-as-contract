@@ -115,8 +115,8 @@ prototypes where the rules are still being discovered.
 
 - [`EXAMPLE.md`](EXAMPLE.md) — worked Python examples (refunds with
   transactional boundary + support-ticket SLA).
-- [`code-as-contract-lean.md`](code-as-contract-lean.md) — ~600-token
+- [`code-as-contract-lean.md`](../code-as-contract-lean.md) — ~600-token
   agent quick-reference.
-- [`code-as-contract-friendly.md`](code-as-contract-friendly.md) — short
+- [`code-as-contract-friendly.md`](../code-as-contract-friendly.md) — short
   checklist for existing codebases.
-- [`pattern/pattern.md`](pattern/pattern.md) — full pattern text (v0.8.0).
+- Full pattern text (v0.8.0): `pattern/pattern.md`.
